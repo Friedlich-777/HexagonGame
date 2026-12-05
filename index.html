@@ -99,12 +99,12 @@
 "use strict";
 
 // ---------- 設定 ----------
-const SIDE = 8;              // 六角形ステージの1辺のマス数
+const SIDE = 6;              // 六角形ステージの1辺のマス数
 const R = SIDE - 1;
 const MATCH = 5;             // 何個つながったら消えるか
 // 見分けやすく、まぶしすぎない中くらいの濃さ：赤・ピンク・黄・緑・青・白
 const COLORS = ["#d95750", "#ea8fc4", "#f0c53f", "#5cb359", "#4a8ed8", "#ffffff"];
-const CLUSTER_BIAS = 0;      // 新しいマスが隣と同じ色になりやすくする割合
+const CLUSTER_BIAS = 0.2;     // 新しいマスが隣と同じ色になりやすくする割合
 const SQ3 = Math.sqrt(3);
 // 平らな辺が上下にくる六角形（列がまっすぐ縦に並ぶ）
 const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
@@ -136,10 +136,10 @@ const unitY = c => SQ3 * (c.r + c.q / 2);
 let score = 0, maxChain = 0, busy = false, gameOver = false;
 // ハイスコアなどの保存（保存できない環境でもゲームは動くようにする）
 const store = {
-  get(key = "hexagon-best", fallback = 0) {
+  get(key = "hexagon-best-6", fallback = 0) {
     try { const v = localStorage.getItem(key); return v === null ? fallback : v; } catch { return fallback; }
   },
-  set(v, key = "hexagon-best") { try { localStorage.setItem(key, v); } catch {} },
+  set(v, key = "hexagon-best-6") { try { localStorage.setItem(key, v); } catch {} },
 };
 let best = Number(store.get());
 
@@ -382,7 +382,7 @@ function resize() {
   cv.width = rect.width * dpr; cv.height = rect.height * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   // 盤面の幅は 1.5*14+2 = 23 単位、高さは √3*15 ≒ 26 単位
-  size = Math.max(6, Math.min((rect.width - 8) / 23.2, (rect.height - 8) / (SQ3 * 15.4)));
+  size = Math.max(6, Math.min((rect.width - 8) / (3 * R + 2.2), (rect.height - 8) / (SQ3 * (2 * R + 1.4))));
   cx = rect.width / 2; cy = rect.height / 2;
 }
 function hexPath(x, y, rad) {
