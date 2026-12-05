@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hexagon Game</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: radial-gradient(circle at 50% 30%, #2a3145, #141824 70%);
+    color: #eef1f7;
+    font-family: "Segoe UI", "Yu Gothic UI", "Hiragino Sans", system-ui, sans-serif;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  header {
+    display: flex; flex-wrap: wrap; gap: 12px 28px; align-items: center; justify-content: center;
+    padding: 12px 16px 4px;
+  }
+  h1 { font-size: 20px; margin: 0; letter-spacing: .08em; font-weight: 700; }
+  .stat { font-size: 14px; color: #aab3c5; }
+  .stat b { font-size: 24px; color: #fff; margin-left: 6px; font-variant-numeric: tabular-nums; }
+  button {
+    font: inherit; font-size: 14px; color: #fff; background: #3b4a6b; border: 1px solid #5a6b90;
+    border-radius: 8px; padding: 6px 14px; cursor: pointer;
+  }
+  button:hover { background: #4a5c84; }
+  .help { text-align: center; font-size: 13px; color: #8f98ab; padding: 0 12px 4px; }
+  #wrap { flex: 1; position: relative; min-height: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+  #over {
+    position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(8, 10, 16, .7);
+  }
+  #over.show { display: flex; }
+  .card {
+    background: #232a3b; border: 1px solid #4a5778; border-radius: 14px; padding: 28px 40px;
+    text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.5);
+  }
+  .card h2 { margin: 0 0 6px; font-size: 26px; }
+  .card p { margin: 6px 0; color: #aab3c5; }
+  .card .big { font-size: 44px; color: #fff; font-weight: 700; margin: 10px 0; }
+  .card button { margin-top: 14px; font-size: 16px; padding: 8px 24px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>HEXAGON</h1>
+  <div class="stat">スコア<b id="score">0</b></div>
+  <div class="stat">最大連鎖<b id="maxChain">0</b></div>
+  <div class="stat">ハイスコア<b id="best">0</b></div>
+  <button id="hintBtn">ヒント</button>
+  <button id="newBtn">最初から</button>
+</header>
+<div class="help">六角形をドラッグしてとなりと入れ替え、同じ色を6つ以上つなげて消そう。消した数がスコアになります。</div>
+<div id="wrap">
+  <canvas id="cv"></canvas>
+  <div id="over">
+    <div class="card">
+      <h2>ゲーム終了</h2>
+      <p>もう消せる入れ替えがありません</p>
+      <div class="big" id="finalScore">0</div>
+      <p id="finalInfo"></p>
+      <button id="againBtn">もう一度遊ぶ</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+// ---------- 設定 ----------
+const SIDE = 8;              // 六角形ステージの1辺のマス数
+const R = SIDE - 1;
+const MATCH = 6;             // 何個つながったら消えるか
+const COLORS = ["#e53935", "#fb8c00", "#fdd835", "#43a047", "#1e88e5", "#8e24aa", "#f4f4f4", "#1c1c1c"];
+const CLUSTER_BIAS = 0.3;    // 新しいマスが隣と同じ色になりやすくする割合
+const SQ3 = Math.sqrt(3);
+// 平らな辺が上下にくる六角形（列がまっすぐ縦に並ぶ）
+const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+
+// ---------- 盤面 ----------
+const cells = [];            // {q, r, color, ox, oy, scale, alpha}
+const index = new Map();
+const key = (q, r) => q + "," + r;
+for (let q = -R; q <= R; q++) {
+  for (let r = Math.max(-R, -q - R); r <= Math.min(R, -q + R); r++) {
+    index.set(key(q, r), cells.length);
+    cells.push({ q, r, color: -1, ox: 0, oy: 0, scale: 1, alpha: 1 });
+  }
+}
+const neighbors = cells.map(c =>
+  DIRS.map(([dq, dr]) => index.get(key(c.q + dq, c.r + dr))).filter(i => i !== undefined));
+// 列ごとのマス（上から下の順）
+const columns = [];
+for (let q = -R; q <= R; q++) {
+  const col = [];
+  for (let r = -R; r <= R; r++) { const i = index.get(key(q, r)); if (i !== undefined) col.push(i); }
+  columns.push(col);
+}
+// 盤面上の位置（六角形の半径を1とした単位）
+const unitX = c => 1.5 * c.q;
+const unitY = c => SQ3 * (c.r + c.q / 2);
+
+// ---------- 状態 ----------
+let score = 0, maxChain = 0, busy = false, gameOver = false;
+// ハイスコアの保存（保存できない環境でもゲームは動くようにする）
+const store = {
+  get() { try { return Number(localStorage.getItem("hexagon-best") || 0); } catch { return 0; } },
+  set(v) { try { localStorage.setItem("hexagon-best", v); } catch {} },
+};
+let best = store.get();
+let drag = null;             // {start, x, y}
+let hint = null;             // [a, b]
+let popup = null;            // {text, t0}
+
+// ---------- 色の判定 ----------
+function groupFrom(start, limit = Infinity) {
+  const color = cells[start].color;
+  if (color < 0) return [];
+  const seen = new Set([start]), stack = [start];
+  while (stack.length && seen.size < limit) {
+    const i = stack.pop();
+    for (const n of neighbors[i]) {
+      if (!seen.has(n) && cells[n].color === color) { seen.add(n); stack.push(n); }
+    }
+  }
+  return [...seen];
+}
+function findMatches() {
+  const seen = new Set(), groups = [];
+  for (let i = 0; i < cells.length; i++) {
+    if (seen.has(i) || cells[i].color < 0) continue;
+    const g = groupFrom(i);
+    g.forEach(x => seen.add(x));
+    if (g.length >= MATCH) groups.push(g);
+  }
+  return groups;
+}
+function swapColors(a, b) {
+  const t = cells[a].color; cells[a].color = cells[b].color; cells[b].color = t;
+}
+function makesMatch(a, b) {
+  if (cells[a].color === cells[b].color) return false;
+  swapColors(a, b);
+  const ok = groupFrom(a, MATCH).length >= MATCH || groupFrom(b, MATCH).length >= MATCH;
+  swapColors(a, b);
+  return ok;
+}
+function validMoves() {
+  const moves = [];
+  for (let a = 0; a < cells.length; a++)
+    for (const b of neighbors[a]) if (a < b && makesMatch(a, b)) moves.push([a, b]);
+  return moves;
+}
+function pickColor(i) {
+  if (Math.random() < CLUSTER_BIAS) {
+    const ns = neighbors[i].filter(n => cells[n].color >= 0);
+    if (ns.length) return cells[ns[Math.floor(Math.random() * ns.length)]].color;
+  }
+  return Math.floor(Math.random() * COLORS.length);
+}
+
+// 最初から消えるところがなく、かつ1手以上動かせる盤面を作る
+function generateBoard() {
+  for (let attempt = 0; attempt < 500; attempt++) {
+    cells.forEach(c => { c.color = -1; c.ox = c.oy = 0; c.scale = c.alpha = 1; });
+    for (let i = 0; i < cells.length; i++) {
+      for (let tries = 0; tries < 30; tries++) {
+        cells[i].color = pickColor(i);
+        if (groupFrom(i, MATCH).length < MATCH) break;
+      }
+    }
+    if (findMatches().length === 0 && validMoves().length > 0) return;
+  }
+}
+
+// ---------- アニメーション ----------
+const tween = (ms, f) => new Promise(res => {
+  const t0 = performance.now();
+  const step = now => {
+    const t = Math.min(1, (now - t0) / ms);
+    f(t);
+    t < 1 ? requestAnimationFrame(step) : res();
+  };
+  requestAnimationFrame(step);
+});
+const easeInOut = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+async function animateSwap(a, b) {
+  const A = cells[a], B = cells[b];
+  const dx = unitX(B) - unitX(A), dy = unitY(B) - unitY(A);
+  await tween(170, t => {
+    const e = easeInOut(t);
+    A.ox = dx * e; A.oy = dy * e; B.ox = -dx * e; B.oy = -dy * e;
+  });
+  swapColors(a, b);
+  A.ox = A.oy = B.ox = B.oy = 0;
+}
+async function animateClear(list) {
+  await tween(260, t => list.forEach(i => { cells[i].scale = 1 + .25 * Math.sin(t * Math.PI) - t * .9; cells[i].alpha = 1 - t; }));
+  list.forEach(i => { cells[i].color = -1; cells[i].scale = 1; cells[i].alpha = 1; });
+}
+// 空いたマスに上のマスを落とし、いちばん上から新しいマスを補充する
+async function applyGravity() {
+  let maxDrop = 0;
+  for (const col of columns) {
+    const kept = [];                     // 下から順に [元の行, 色]
+    for (let k = col.length - 1; k >= 0; k--)
+      if (cells[col[k]].color >= 0) kept.push([k, cells[col[k]].color]);
+    const empty = col.length - kept.length;
+    for (let k = col.length - 1, j = 0; k >= 0; k--, j++) {
+      const c = cells[col[k]];
+      if (j < kept.length) {
+        const [from, color] = kept[j];
+        c.color = color; c.oy = -(k - from) * SQ3;
+      } else {
+        c.color = -2;                    // 後で色を決める
+        c.oy = -empty * SQ3;             // 新しいマスは列の上の外側から落ちてくる
+      }
+    }
+    maxDrop = Math.max(maxDrop, empty);
+  }
+  for (let i = 0; i < cells.length; i++) if (cells[i].color === -2) cells[i].color = pickColor(i);
+  if (maxDrop === 0) return;
+  const start = cells.map(c => c.oy);
+  const ms = 180 + 45 * maxDrop;
+  await tween(ms, t => {
+    const e = t * t;                      // だんだん速く落ちる
+    cells.forEach((c, i) => { c.oy = start[i] * (1 - e); });
+  });
+  cells.forEach(c => { c.oy = 0; });
+}
+
+// ---------- 入れ替えと連鎖 ----------
+async function trySwap(a, b) {
+  if (busy || gameOver) return;
+  busy = true; hint = null;
+  await animateSwap(a, b);
+  if (groupFrom(a, MATCH).length < MATCH && groupFrom(b, MATCH).length < MATCH) {
+    await animateSwap(a, b);             // 消えないときは元に戻す
+    busy = false;
+    return;
+  }
+  let chain = 0;
+  for (;;) {
+    const groups = findMatches();
+    if (!groups.length) break;
+    chain++;
+    const list = [...new Set(groups.flat())];
+    score += list.length;
+    maxChain = Math.max(maxChain, chain);
+    popup = { text: chain > 1 ? `${chain}連鎖！ +${list.length}` : `+${list.length}`, t0: performance.now() };
+    updateStats();
+    await animateClear(list);
+    await applyGravity();
+  }
+  busy = false;
+  if (validMoves().length === 0) endGame();
+}
+
+function updateStats() {
+  if (score > best) { best = score; store.set(best); }
+  document.getElementById("score").textContent = score;
+  document.getElementById("maxChain").textContent = maxChain;
+  document.getElementById("best").textContent = best;
+}
+function endGame() {
+  gameOver = true;
+  document.getElementById("finalScore").textContent = score;
+  document.getElementById("finalInfo").textContent = `最大連鎖 ${maxChain}　／　ハイスコア ${best}`;
+  document.getElementById("over").classList.add("show");
+}
+function newGame() {
+  score = 0; maxChain = 0; gameOver = false; busy = false; hint = null; popup = null;
+  document.getElementById("over").classList.remove("show");
+  generateBoard();
+  updateStats();
+}
+
+// ---------- 描画 ----------
+const cv = document.getElementById("cv");
+const ctx = cv.getContext("2d");
+let size = 20, cx = 0, cy = 0;
+
+function resize() {
+  const rect = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv.width = rect.width * dpr; cv.height = rect.height * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // 盤面の幅は 1.5*14+2 = 23 単位、高さは √3*15 ≒ 26 単位
+  size = Math.max(6, Math.min(rect.width / 24, (rect.height - 10) / (SQ3 * 15.6)));
+  cx = rect.width / 2; cy = rect.height / 2;
+}
+function hexPath(x, y, rad) {
+  ctx.beginPath();
+  for (let k = 0; k < 6; k++) {
+    const a = Math.PI / 3 * k;
+    ctx.lineTo(x + rad * Math.cos(a), y + rad * Math.sin(a));
+  }
+  ctx.closePath();
+}
+function drawCell(c, i, now) {
+  if (c.color < 0) return;
+  const x = cx + (unitX(c) + c.ox) * size, y = cy + (unitY(c) + c.oy) * size;
+  const rad = size * 0.93 * c.scale;
+  if (rad <= 0) return;
+  ctx.globalAlpha = c.alpha;
+  const g = ctx.createLinearGradient(x, y - rad, x, y + rad);
+  g.addColorStop(0, shade(COLORS[c.color], 0.25));
+  g.addColorStop(1, shade(COLORS[c.color], -0.15));
+  hexPath(x, y, rad);
+  ctx.fillStyle = g; ctx.fill();
+  ctx.lineWidth = Math.max(1, size * 0.06);
+  ctx.strokeStyle = c.color === 7 ? "rgba(255,255,255,.35)" : "rgba(0,0,0,.35)";
+  ctx.stroke();
+  const highlighted = (drag && drag.start === i) || (hint && hint.includes(i));
+  if (highlighted) {
+    const pulse = hint && hint.includes(i) ? 0.6 + 0.4 * Math.sin(now / 150) : 1;
+    hexPath(x, y, rad * 0.98);
+    ctx.lineWidth = size * 0.16;
+    ctx.strokeStyle = `rgba(255,255,255,${pulse})`;
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+function shade(hex, amt) {
+  const n = parseInt(hex.slice(1), 16);
+  let r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  const f = v => Math.round(amt > 0 ? v + (255 - v) * amt : v * (1 + amt));
+  return `rgb(${f(r)},${f(g)},${f(b)})`;
+}
+function render(now) {
+  const w = cv.clientWidth, h = cv.clientHeight;
+  ctx.clearRect(0, 0, w, h);
+  // 盤面の土台
+  ctx.save();
+  ctx.beginPath();
+  const boardR = size * (SQ3 * (R + 0.5) + 0.6);
+  for (let k = 0; k < 6; k++) {
+    const a = Math.PI / 3 * k + Math.PI / 6;
+    ctx.lineTo(cx + boardR * Math.cos(a), cy + boardR * Math.sin(a));
+  }
+  ctx.closePath();
+  ctx.fillStyle = "rgba(10,13,22,.55)";
+  ctx.fill();
+  ctx.clip();
+  cells.forEach((c, i) => drawCell(c, i, now));
+  ctx.restore();
+  if (popup) {
+    const t = (now - popup.t0) / 900;
+    if (t >= 1) popup = null;
+    else {
+      ctx.globalAlpha = 1 - t;
+      ctx.font = `700 ${Math.round(size * 1.6)}px "Segoe UI", "Yu Gothic UI", sans-serif`;
+      ctx.textAlign = "center";
+      ctx.lineWidth = size * 0.25; ctx.strokeStyle = "rgba(0,0,0,.6)";
+      ctx.strokeText(popup.text, cx, cy - t * size * 2);
+      ctx.fillStyle = "#fff";
+      ctx.fillText(popup.text, cx, cy - t * size * 2);
+      ctx.globalAlpha = 1;
+    }
+  }
+  requestAnimationFrame(render);
+}
+
+// ---------- マウス・タッチ操作 ----------
+function cellAt(px, py) {
+  let bestI = -1, bestD = Infinity;
+  cells.forEach((c, i) => {
+    const d = Math.hypot(cx + unitX(c) * size - px, cy + unitY(c) * size - py);
+    if (d < bestD) { bestD = d; bestI = i; }
+  });
+  return bestD < size ? bestI : -1;
+}
+function point(e) {
+  const r = cv.getBoundingClientRect();
+  return [e.clientX - r.left, e.clientY - r.top];
+}
+cv.addEventListener("pointerdown", e => {
+  if (busy || gameOver) return;
+  const [x, y] = point(e);
+  const i = cellAt(x, y);
+  if (i < 0) return;
+  drag = { start: i, x, y };
+  cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const [x, y] = point(e);
+  const dx = x - drag.x, dy = y - drag.y;
+  if (Math.hypot(dx, dy) < size * 0.6) return;
+  // ドラッグした向きにいちばん近いとなりのマスと入れ替える
+  const a = drag.start, A = cells[a];
+  let bestB = -1, bestDot = -Infinity;
+  for (const b of neighbors[a]) {
+    const vx = unitX(cells[b]) - unitX(A), vy = unitY(cells[b]) - unitY(A);
+    const dot = (vx * dx + vy * dy) / Math.hypot(vx, vy);
+    if (dot > bestDot) { bestDot = dot; bestB = b; }
+  }
+  drag = null;
+  if (bestB >= 0) trySwap(a, bestB);
+});
+const endDrag = () => { drag = null; };
+cv.addEventListener("pointerup", endDrag);
+cv.addEventListener("pointercancel", endDrag);
+
+document.getElementById("hintBtn").onclick = () => {
+  if (busy || gameOver) return;
+  const moves = validMoves();
+  if (moves.length) hint = moves[Math.floor(Math.random() * moves.length)];
+};
+document.getElementById("newBtn").onclick = newGame;
+document.getElementById("againBtn").onclick = newGame;
+window.addEventListener("resize", resize);
+
+resize();
+newGame();
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
