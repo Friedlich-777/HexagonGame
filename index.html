@@ -52,7 +52,7 @@
   <button id="hintBtn">ヒント</button>
   <button id="newBtn">最初から</button>
 </header>
-<div class="help">六角形をドラッグしてとなりと入れ替え、同じ色を6つ以上つなげて消そう。消した数がスコアになります。</div>
+<div class="help">六角形をドラッグしてとなりと入れ替え、同じ色を4つ以上つなげて消そう。消した数がスコアになります。</div>
 <div id="wrap">
   <canvas id="cv"></canvas>
   <div id="over">
@@ -72,9 +72,9 @@
 // ---------- 設定 ----------
 const SIDE = 8;              // 六角形ステージの1辺のマス数
 const R = SIDE - 1;
-const MATCH = 6;             // 何個つながったら消えるか
-const COLORS = ["#e53935", "#fb8c00", "#fdd835", "#43a047", "#1e88e5", "#8e24aa", "#f4f4f4", "#1c1c1c"];
-const CLUSTER_BIAS = 0.3;    // 新しいマスが隣と同じ色になりやすくする割合
+const MATCH = 4;             // 何個つながったら消えるか
+const COLORS = ["#e53935", "#fb8c00", "#fdd835", "#43a047", "#1e88e5", "#f4f4f4"]; // 赤・橙・黄・緑・青・白
+const CLUSTER_BIAS = 0;      // 新しいマスが隣と同じ色になりやすくする割合
 const SQ3 = Math.sqrt(3);
 // 平らな辺が上下にくる六角形（列がまっすぐ縦に並ぶ）
 const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
@@ -197,12 +197,12 @@ async function animateSwap(a, b) {
   swapColors(a, b);
   A.ox = A.oy = B.ox = B.oy = 0;
 }
-async function animateClear(list) {
-  await tween(260, t => list.forEach(i => { cells[i].scale = 1 + .25 * Math.sin(t * Math.PI) - t * .9; cells[i].alpha = 1 - t; }));
+async function animateClear(list, speed = 1) {
+  await tween(260 * speed, t => list.forEach(i => { cells[i].scale = 1 + .25 * Math.sin(t * Math.PI) - t * .9; cells[i].alpha = 1 - t; }));
   list.forEach(i => { cells[i].color = -1; cells[i].scale = 1; cells[i].alpha = 1; });
 }
 // 空いたマスに上のマスを落とし、いちばん上から新しいマスを補充する
-async function applyGravity() {
+async function applyGravity(speed = 1) {
   let maxDrop = 0;
   for (const col of columns) {
     const kept = [];                     // 下から順に [元の行, 色]
@@ -224,7 +224,7 @@ async function applyGravity() {
   for (let i = 0; i < cells.length; i++) if (cells[i].color === -2) cells[i].color = pickColor(i);
   if (maxDrop === 0) return;
   const start = cells.map(c => c.oy);
-  const ms = 180 + 45 * maxDrop;
+  const ms = (180 + 45 * maxDrop) * speed;
   await tween(ms, t => {
     const e = t * t;                      // だんだん速く落ちる
     cells.forEach((c, i) => { c.oy = start[i] * (1 - e); });
@@ -252,8 +252,9 @@ async function trySwap(a, b) {
     maxChain = Math.max(maxChain, chain);
     popup = { text: chain > 1 ? `${chain}連鎖！ +${list.length}` : `+${list.length}`, t0: performance.now() };
     updateStats();
-    await animateClear(list);
-    await applyGravity();
+    const speed = Math.max(0.35, 1 - 0.08 * (chain - 1));   // 連鎖が続くほど速くする
+    await animateClear(list, speed);
+    await applyGravity(speed);
   }
   busy = false;
   if (validMoves().length === 0) endGame();
@@ -311,7 +312,7 @@ function drawCell(c, i, now) {
   hexPath(x, y, rad);
   ctx.fillStyle = g; ctx.fill();
   ctx.lineWidth = Math.max(1, size * 0.06);
-  ctx.strokeStyle = c.color === 7 ? "rgba(255,255,255,.35)" : "rgba(0,0,0,.35)";
+  ctx.strokeStyle = "rgba(0,0,0,.35)";
   ctx.stroke();
   const highlighted = (drag && drag.start === i) || (hint && hint.includes(i));
   if (highlighted) {
