@@ -51,6 +51,7 @@
   <div class="stat">ハイスコア<b id="best">0</b></div>
   <button id="hintBtn">ヒント</button>
   <button id="newBtn">最初から</button>
+  <button id="soundBtn">音：オン</button>
 </header>
 <div class="help">六角形をドラッグしてとなりと入れ替え、同じ色を5つ以上つなげて消そう。大きなかたまりや連鎖ほど高得点！</div>
 <div id="wrap">
@@ -105,12 +106,54 @@ const unitY = c => SQ3 * (c.r + c.q / 2);
 
 // ---------- 状態 ----------
 let score = 0, maxChain = 0, busy = false, gameOver = false;
-// ハイスコアの保存（保存できない環境でもゲームは動くようにする）
+// ハイスコアなどの保存（保存できない環境でもゲームは動くようにする）
 const store = {
-  get() { try { return Number(localStorage.getItem("hexagon-best") || 0); } catch { return 0; } },
-  set(v) { try { localStorage.setItem("hexagon-best", v); } catch {} },
+  get(key = "hexagon-best", fallback = 0) {
+    try { const v = localStorage.getItem(key); return v === null ? fallback : v; } catch { return fallback; }
+  },
+  set(v, key = "hexagon-best") { try { localStorage.setItem(key, v); } catch {} },
 };
-let best = store.get();
+let best = Number(store.get());
+
+// ---------- 効果音（音声ファイルを使わず、その場で音を作る） ----------
+const sound = {
+  ctx: null,
+  on: store.get("hexagon-sound", "on") === "on",
+  // ブラウザは操作のあとでないと音を出せないので、最初の操作のときに準備する
+  init() {
+    if (!this.ctx) {
+      try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
+    }
+    if (this.ctx.state === "suspended") this.ctx.resume();
+  },
+  tone(freq, dur, { type = "sine", vol = 0.12, delay = 0, slide = 1 } = {}) {
+    if (!this.on || !this.ctx) return;
+    const t = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator(), gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    if (slide !== 1) osc.frequency.exponentialRampToValueAtTime(freq * slide, t + dur);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(gain).connect(this.ctx.destination);
+    osc.start(t); osc.stop(t + dur + 0.05);
+  },
+  // ド・レ・ミ・ソ・ラ（明るく聞こえる5つの音）を高さ順に並べたもの
+  NOTES: [523.3, 587.3, 659.3, 784.0, 880.0, 1046.5, 1174.7, 1318.5, 1568.0, 1760.0, 2093.0, 2349.3, 2637.0],
+  swap()  { this.tone(600, 0.07, { type: "triangle", vol: 0.07, slide: 1.35 }); },
+  miss()  { this.tone(260, 0.12, { type: "triangle", vol: 0.09, slide: 0.75 });
+            this.tone(200, 0.15, { type: "triangle", vol: 0.07, delay: 0.1, slide: 0.75 }); },
+  // 連鎖が進むほど高い音で鳴る
+  clear(chain) {
+    const i = Math.min(chain - 1, this.NOTES.length - 3);
+    [0, 1, 2].forEach(k => this.tone(this.NOTES[i + k], 0.28, { vol: 0.1, delay: k * 0.055 }));
+  },
+  land()  { this.tone(150, 0.09, { vol: 0.08, slide: 0.6 }); },
+  hint()  { this.tone(1318.5, 0.12, { vol: 0.06 }); this.tone(1568.0, 0.16, { vol: 0.06, delay: 0.1 }); },
+  start() { [523.3, 659.3, 784.0].forEach((f, k) => this.tone(f, 0.18, { vol: 0.08, delay: k * 0.08 })); },
+  over()  { [784.0, 659.3, 523.3, 392.0].forEach((f, k) => this.tone(f, 0.35, { type: "triangle", vol: 0.09, delay: k * 0.2 })); },
+};
 let drag = null;             // {start, x, y}
 let hint = null;             // [a, b]
 let popup = null;            // {text, t0}
@@ -231,6 +274,7 @@ async function applyGravity(speed = 1) {
     cells.forEach((c, i) => { c.oy = start[i] * (1 - e); });
   });
   cells.forEach(c => { c.oy = 0; });
+  sound.land();
 }
 
 // ---------- 点数 ----------
@@ -250,8 +294,10 @@ function chainPoints(groups, chain) {
 async function trySwap(a, b) {
   if (busy || gameOver) return;
   busy = true; hint = null;
+  sound.swap();
   await animateSwap(a, b);
   if (groupFrom(a, MATCH).length < MATCH && groupFrom(b, MATCH).length < MATCH) {
+    sound.miss();
     await animateSwap(a, b);             // 消えないときは元に戻す
     busy = false;
     return;
@@ -267,6 +313,7 @@ async function trySwap(a, b) {
     maxChain = Math.max(maxChain, chain);
     popup = { text: chain > 1 ? `${chain}連鎖 ×${chainMultiplier(chain).toFixed(1)}  +${gained}` : `+${gained}`, t0: performance.now() };
     updateStats();
+    sound.clear(chain);
     const speed = Math.max(0.35, 1 - 0.08 * (chain - 1));   // 連鎖が続くほど速くする
     await animateClear(list, speed);
     await applyGravity(speed);
@@ -277,12 +324,14 @@ async function trySwap(a, b) {
 
 function updateStats() {
   if (score > best) { best = score; store.set(best); }
+  document.getElementById("soundBtn").textContent = sound.on ? "音：オン" : "音：オフ";
   document.getElementById("score").textContent = score;
   document.getElementById("maxChain").textContent = maxChain;
   document.getElementById("best").textContent = best;
 }
 function endGame() {
   gameOver = true;
+  sound.over();
   document.getElementById("finalScore").textContent = score;
   document.getElementById("finalInfo").textContent = `最大連鎖 ${maxChain}　／　ハイスコア ${best}`;
   document.getElementById("over").classList.add("show");
@@ -292,6 +341,7 @@ function newGame() {
   document.getElementById("over").classList.remove("show");
   generateBoard();
   updateStats();
+  sound.start();
 }
 
 // ---------- 描画 ----------
@@ -392,6 +442,8 @@ function point(e) {
   const r = cv.getBoundingClientRect();
   return [e.clientX - r.left, e.clientY - r.top];
 }
+// 画面のどこかを最初に操作したときに、音を出す準備をする
+window.addEventListener("pointerdown", () => sound.init(), true);
 cv.addEventListener("pointerdown", e => {
   if (busy || gameOver) return;
   const [x, y] = point(e);
@@ -423,7 +475,13 @@ cv.addEventListener("pointercancel", endDrag);
 document.getElementById("hintBtn").onclick = () => {
   if (busy || gameOver) return;
   const moves = validMoves();
-  if (moves.length) hint = moves[Math.floor(Math.random() * moves.length)];
+  if (moves.length) { hint = moves[Math.floor(Math.random() * moves.length)]; sound.hint(); }
+};
+document.getElementById("soundBtn").onclick = () => {
+  sound.on = !sound.on;
+  store.set(sound.on ? "on" : "off", "hexagon-sound");
+  updateStats();
+  if (sound.on) sound.hint();
 };
 document.getElementById("newBtn").onclick = newGame;
 document.getElementById("againBtn").onclick = newGame;
