@@ -73,8 +73,8 @@
 const SIDE = 8;              // 六角形ステージの1辺のマス数
 const R = SIDE - 1;
 const MATCH = 5;             // 何個つながったら消えるか
-// 目にやさしい淡い色：赤・ピンク・黄・緑・青・白
-const COLORS = ["#e77b74", "#f3aed3", "#f5d77a", "#93cf8e", "#82afe3", "#fdfcf8"];
+// 見分けやすく、まぶしすぎない中くらいの濃さ：赤・ピンク・黄・緑・青・白
+const COLORS = ["#d95750", "#ea8fc4", "#f0c53f", "#5cb359", "#4a8ed8", "#ffffff"];
 const CLUSTER_BIAS = 0;      // 新しいマスが隣と同じ色になりやすくする割合
 const SQ3 = Math.sqrt(3);
 // 平らな辺が上下にくる六角形（列がまっすぐ縦に並ぶ）
@@ -327,7 +327,7 @@ function drawCell(c, i, now) {
   hexPath(x, y, rad);
   ctx.fillStyle = g; ctx.fill();
   ctx.lineWidth = Math.max(1, size * 0.06);
-  ctx.strokeStyle = "rgba(110,95,80,.28)";
+  ctx.strokeStyle = "rgba(90,75,60,.42)";
   ctx.stroke();
   const highlighted = (drag && drag.start === i) || (hint && hint.includes(i));
   if (highlighted) {
@@ -357,7 +357,7 @@ function render(now) {
     ctx.lineTo(cx + boardR * Math.cos(a), cy + boardR * Math.sin(a));
   }
   ctx.closePath();
-  ctx.fillStyle = "#e2d9cb";
+  ctx.fillStyle = "#d8cdbb";
   ctx.fill();
   ctx.clip();
   cells.forEach((c, i) => drawCell(c, i, now));
