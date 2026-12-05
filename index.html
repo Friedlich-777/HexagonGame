@@ -52,7 +52,7 @@
   <button id="hintBtn">ヒント</button>
   <button id="newBtn">最初から</button>
 </header>
-<div class="help">六角形をドラッグしてとなりと入れ替え、同じ色を5つ以上つなげて消そう。消した数がスコアになります。</div>
+<div class="help">六角形をドラッグしてとなりと入れ替え、同じ色を5つ以上つなげて消そう。大きなかたまりや連鎖ほど高得点！</div>
 <div id="wrap">
   <canvas id="cv"></canvas>
   <div id="over">
@@ -232,6 +232,19 @@ async function applyGravity(speed = 1) {
   cells.forEach(c => { c.oy = 0; });
 }
 
+// ---------- 点数 ----------
+// 連鎖の倍率：1連鎖 1.0倍、2連鎖 1.5倍、3連鎖 2.2倍、4連鎖 3.1倍…（増え方が0.2ずつ大きくなる）
+function chainMultiplier(chain) {
+  const n = chain - 1;
+  return 1 + 0.3 * n + 0.1 * n * (n + 1);
+}
+// 1回の消去の点数：消したマス1個につき1点＋大きなかたまりのボーナス（5個を超えた分だけ1個ごとに+1点）を、連鎖の倍率で掛ける
+function chainPoints(groups, chain) {
+  let base = 0;
+  for (const g of groups) base += g.length + Math.max(0, g.length - MATCH);
+  return Math.round(base * chainMultiplier(chain));
+}
+
 // ---------- 入れ替えと連鎖 ----------
 async function trySwap(a, b) {
   if (busy || gameOver) return;
@@ -248,9 +261,10 @@ async function trySwap(a, b) {
     if (!groups.length) break;
     chain++;
     const list = [...new Set(groups.flat())];
-    score += list.length;
+    const gained = chainPoints(groups, chain);
+    score += gained;
     maxChain = Math.max(maxChain, chain);
-    popup = { text: chain > 1 ? `${chain}連鎖！ +${list.length}` : `+${list.length}`, t0: performance.now() };
+    popup = { text: chain > 1 ? `${chain}連鎖 ×${chainMultiplier(chain).toFixed(1)}  +${gained}` : `+${gained}`, t0: performance.now() };
     updateStats();
     const speed = Math.max(0.35, 1 - 0.08 * (chain - 1));   // 連鎖が続くほど速くする
     await animateClear(list, speed);
