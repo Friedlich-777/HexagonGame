@@ -8,8 +8,8 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
   body {
-    background: radial-gradient(circle at 50% 30%, #2a3145, #141824 70%);
-    color: #eef1f7;
+    background: radial-gradient(circle at 50% 30%, #fbf8f2, #ece6db 75%);
+    color: #4d4a57;
     font-family: "Segoe UI", "Yu Gothic UI", "Hiragino Sans", system-ui, sans-serif;
     display: flex; flex-direction: column; overflow: hidden;
   }
@@ -18,28 +18,28 @@
     padding: 12px 16px 4px;
   }
   h1 { font-size: 20px; margin: 0; letter-spacing: .08em; font-weight: 700; }
-  .stat { font-size: 14px; color: #aab3c5; }
-  .stat b { font-size: 24px; color: #fff; margin-left: 6px; font-variant-numeric: tabular-nums; }
+  .stat { font-size: 14px; color: #8a8494; }
+  .stat b { font-size: 24px; color: #4d4a57; margin-left: 6px; font-variant-numeric: tabular-nums; }
   button {
-    font: inherit; font-size: 14px; color: #fff; background: #3b4a6b; border: 1px solid #5a6b90;
+    font: inherit; font-size: 14px; color: #4d4a57; background: #fffdf9; border: 1px solid #d8d0c3;
     border-radius: 8px; padding: 6px 14px; cursor: pointer;
   }
-  button:hover { background: #4a5c84; }
-  .help { text-align: center; font-size: 13px; color: #8f98ab; padding: 0 12px 4px; }
+  button:hover { background: #f3ede3; }
+  .help { text-align: center; font-size: 13px; color: #8a8494; padding: 0 12px 4px; }
   #wrap { flex: 1; position: relative; min-height: 0; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
   #over {
     position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
-    background: rgba(8, 10, 16, .7);
+    background: rgba(236, 230, 219, .75);
   }
   #over.show { display: flex; }
   .card {
-    background: #232a3b; border: 1px solid #4a5778; border-radius: 14px; padding: 28px 40px;
-    text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.5);
+    background: #fffdf9; border: 1px solid #ddd5c8; border-radius: 14px; padding: 28px 40px;
+    text-align: center; box-shadow: 0 10px 30px rgba(120, 100, 80, .18);
   }
   .card h2 { margin: 0 0 6px; font-size: 26px; }
-  .card p { margin: 6px 0; color: #aab3c5; }
-  .card .big { font-size: 44px; color: #fff; font-weight: 700; margin: 10px 0; }
+  .card p { margin: 6px 0; color: #8a8494; }
+  .card .big { font-size: 44px; color: #4d4a57; font-weight: 700; margin: 10px 0; }
   .card button { margin-top: 14px; font-size: 16px; padding: 8px 24px; }
 </style>
 </head>
@@ -73,7 +73,8 @@
 const SIDE = 8;              // 六角形ステージの1辺のマス数
 const R = SIDE - 1;
 const MATCH = 5;             // 何個つながったら消えるか
-const COLORS = ["#e53935", "#e040c8", "#fdd835", "#43a047", "#1e88e5", "#f4f4f4"]; // 赤・マゼンタ・黄・緑・青・白
+// 目にやさしい淡い色：赤・ピンク・黄・緑・青・白
+const COLORS = ["#e77b74", "#f3aed3", "#f5d77a", "#93cf8e", "#82afe3", "#fdfcf8"];
 const CLUSTER_BIAS = 0;      // 新しいマスが隣と同じ色になりやすくする割合
 const SQ3 = Math.sqrt(3);
 // 平らな辺が上下にくる六角形（列がまっすぐ縦に並ぶ）
@@ -321,19 +322,19 @@ function drawCell(c, i, now) {
   if (rad <= 0) return;
   ctx.globalAlpha = c.alpha;
   const g = ctx.createLinearGradient(x, y - rad, x, y + rad);
-  g.addColorStop(0, shade(COLORS[c.color], 0.25));
-  g.addColorStop(1, shade(COLORS[c.color], -0.15));
+  g.addColorStop(0, shade(COLORS[c.color], 0.18));   // 光沢はひかえめに
+  g.addColorStop(1, shade(COLORS[c.color], -0.06));
   hexPath(x, y, rad);
   ctx.fillStyle = g; ctx.fill();
   ctx.lineWidth = Math.max(1, size * 0.06);
-  ctx.strokeStyle = "rgba(0,0,0,.35)";
+  ctx.strokeStyle = "rgba(110,95,80,.28)";
   ctx.stroke();
   const highlighted = (drag && drag.start === i) || (hint && hint.includes(i));
   if (highlighted) {
     const pulse = hint && hint.includes(i) ? 0.6 + 0.4 * Math.sin(now / 150) : 1;
     hexPath(x, y, rad * 0.98);
     ctx.lineWidth = size * 0.16;
-    ctx.strokeStyle = `rgba(255,255,255,${pulse})`;
+    ctx.strokeStyle = `rgba(80,72,96,${pulse * 0.85})`;
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
@@ -356,7 +357,7 @@ function render(now) {
     ctx.lineTo(cx + boardR * Math.cos(a), cy + boardR * Math.sin(a));
   }
   ctx.closePath();
-  ctx.fillStyle = "rgba(10,13,22,.55)";
+  ctx.fillStyle = "#e2d9cb";
   ctx.fill();
   ctx.clip();
   cells.forEach((c, i) => drawCell(c, i, now));
@@ -368,9 +369,9 @@ function render(now) {
       ctx.globalAlpha = 1 - t;
       ctx.font = `700 ${Math.round(size * 1.6)}px "Segoe UI", "Yu Gothic UI", sans-serif`;
       ctx.textAlign = "center";
-      ctx.lineWidth = size * 0.25; ctx.strokeStyle = "rgba(0,0,0,.6)";
+      ctx.lineWidth = size * 0.25; ctx.strokeStyle = "rgba(255,253,249,.9)";
       ctx.strokeText(popup.text, cx, cy - t * size * 2);
-      ctx.fillStyle = "#fff";
+      ctx.fillStyle = "#6a5f86";
       ctx.fillText(popup.text, cx, cy - t * size * 2);
       ctx.globalAlpha = 1;
     }
