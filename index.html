@@ -347,7 +347,7 @@ async function trySwap(a, b) {
     const gained = chainPoints(groups, chain);
     score += gained;
     maxChain = Math.max(maxChain, chain);
-    popup = { text: chain > 1 ? `${chain}連鎖 ×${chainMultiplier(chain).toFixed(1)}  +${gained}` : `+${gained}`, t0: performance.now() };
+    popup = { text: `+${gained}`, t0: performance.now() };
     updateStats();
     sound.clear(chain);
     const speed = Math.max(0.35, 1 - 0.08 * (chain - 1));   // 連鎖が続くほど速くする
