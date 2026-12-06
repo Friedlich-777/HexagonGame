@@ -1,7 +1,8 @@
 # HexagonGame
 
 ブラウザで遊べる六角形のパズルゲームです。
-n**遊ぶ：** https://friedlich-777.github.io/HexagonGame/ （スマホでも遊べます）
+
+**遊ぶ：** https://friedlich-777.github.io/HexagonGame/ （スマホでも遊べます）
 
 ## 遊び方
 
